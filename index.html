@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BEBO_TICH</title><meta name="theme-color" content="#0d4f8b">
+<style>
+:root{color-scheme:light;--bg:#eef3f7;--card:#fff;--ink:#142433;--mute:#5d7080;--line:#d5dfe7;--blue:#0d4f8b;--sig:#f2a900;--bad:#c0392b}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1a24;--card:#182735;--ink:#e8f0f6;--mute:#9db0bf;--line:#2c4052;--blue:#1b6cb3}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif;padding-bottom:90px}
+header{background:var(--blue);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;border-bottom:4px solid var(--sig);font-size:22px;font-weight:800;direction:ltr;text-align:right}
+main{padding:12px;max-width:600px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+input,select,button{font:inherit;width:100%;padding:10px;margin:4px 0;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--blue);color:#fff;border:0;font-weight:700}
+.sm{width:auto;padding:2px 12px;background:none;color:var(--blue);border:1px solid var(--line)}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.mute{color:var(--mute);font-size:14px}.bad{color:var(--bad);font-weight:700}.big{font-size:30px;font-weight:800}
+nav{position:fixed;bottom:0;inset-inline:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{background:none;color:var(--mute);margin:0;border-radius:0}nav button.on{color:var(--ink);box-shadow:inset 0 3px var(--sig)}
+</style></head>
+<body>
+<header>BEBO_TICH</header><main id="m"></main><nav id="n"></nav>
+<script>
+const KEY='bebo_tich';
+let db={items:[],ops:[]},tab='op',lines=[],editId='',period='month';
+try{db=JSON.parse(localStorage.getItem(KEY))||db}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('الحفظ فشل! خد نسخة احتياطية')}};
+const $=id=>document.getElementById(id),num=id=>Math.max(0,+$(id).value||0);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money=n=>(Math.round(n*100)/100).toLocaleString('en')+' ج';
+const today=()=>new Date().toLocaleDateString('en-CA');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const T={sale:'بيع',fix:'صيانة',install:'تركيب',exp:'مصروف'};
+const item=id=>db.items.find(i=>i.id===id);
+
+function view(){
+ $('n').innerHTML=[['op','تسجيل'],['stock','المخزن'],['rep','التقارير']].map(([k,v])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';view()">${v}</button>`).join('');
+ ({op:opView,stock:stockView,rep:repView})[tab]();
+}
+function opView(){
+ $('m').innerHTML=`<div class="card">
+ <select id="type" onchange="form()">${Object.entries(T).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
+ <div id="parts"><select id="it" onchange="$('pr').value=item(this.value)?.price??''"><option value="">اختار قطعة من المخزن</option>${db.items.map(i=>`<option value="${i.id}">${esc(i.name)} (${i.qty})</option>`).join('')}</select>
+ <div class="row"><input id="q" type="number" inputmode="decimal" placeholder="الكمية"><input id="pr" type="number" inputmode="decimal" placeholder="سعر الوحدة"></div>
+ <button class="sm" onclick="addLine()">أضف للفاتورة</button><div id="ls"></div></div>
+ <input id="amt" type="number" inputmode="decimal">
+ <input id="note" placeholder="العميل أو ملاحظة"><input id="date" type="date" value="${today()}">
+ <button onclick="saveOp()">حفظ العملية</button></div>`;
+ form();showLines();
+}
+function form(){
+ const t=$('type').value;
+ $('parts').hidden=t==='exp';$('amt').hidden=t==='sale';
+ $('amt').placeholder=t==='exp'?'مبلغ المصروف':'المصنعية';
+}
+function showLines(){
+ $('ls').innerHTML=lines.map((l,i)=>`<div class="row"><span>${esc(l.name)} × ${l.qty} = ${money(l.qty*l.price)}</span><button class="sm" onclick="lines.splice(${i},1);showLines()">شيل</button></div>`).join('');
+}
+function addLine(){
+ const i=item($('it').value),q=num('q');
+ if(!i||!q)return alert('اختار القطعة واكتب الكمية');
+ const used=lines.filter(l=>l.id===i.id).reduce((s,l)=>s+l.qty,0);
+ if(q+used>i.qty)return alert('الموجود في المخزن '+i.qty+' بس');
+ lines.push({id:i.id,name:i.name,qty:q,price:num('pr'),cost:i.cost});
+ $('it').value=$('q').value=$('pr').value='';showLines();
+}
+function saveOp(){
+ const type=$('type').value,use=type==='exp'?[]:lines,extra=type==='sale'?0:num('amt');
+ if(type!=='exp'&&$('it').value)return alert('دوس "أضف للفاتورة" الأول أو شيل اختيار القطعة');
+ const total=extra+use.reduce((s,l)=>s+l.qty*l.price,0);
+ if(!total&&!use.length)return alert('مفيش حاجة تتسجل');
+ use.forEach(l=>{const i=item(l.id);if(i)i.qty=+(i.qty-l.qty).toFixed(3)});
+ db.ops.push({id:uid(),type,total,cost:use.reduce((s,l)=>s+l.qty*l.cost,0),lines:use,note:$('note').value,date:$('date').value||today()});
+ lines=[];save();view();alert('اتسجلت: '+money(total));
+}
+function delOp(id){
+ if(!confirm('تمسح العملية؟ القطع هترجع المخزن'))return;
+ const o=db.ops.find(o=>o.id===id);
+ o.lines.forEach(l=>{const i=item(l.id);if(i)i.qty=+(i.qty+l.qty).toFixed(3)});
+ db.ops=db.ops.filter(x=>x!==o);save();view();
+}
+function stockView(){
+ const e=item(editId)||{};
+ $('m').innerHTML=`<div class="card"><b>${e.id?'تعديل صنف':'صنف جديد'}</b>
+ ${[['name','اسم الصنف'],['qty','الكمية الموجودة'],['cost','سعر الشرا للوحدة'],['price','سعر البيع للوحدة'],['min','نبهني لما الكمية توصل']].map(([k,v])=>`<label class="mute">${v}<input id="f_${k}" ${k==='name'?'':'type="number" inputmode="decimal"'} value="${esc(e[k]??'')}"></label>`).join('')}
+ <button onclick="saveItem()">حفظ الصنف</button></div>
+ <div class="card">قيمة المخزن بسعر الشرا: <b>${money(db.items.reduce((s,i)=>s+i.qty*i.cost,0))}</b></div>`+
+ db.items.map(i=>`<div class="card row"><div><b>${esc(i.name)}</b><div class="${i.qty<=i.min?'bad':'mute'}">الكمية ${i.qty}${i.qty<=i.min?' (قرب يخلص)':''} | بيع ${money(i.price)}</div></div><button class="sm" onclick="editId='${i.id}';view();scrollTo(0,0)">تعديل</button></div>`).join('');
+}
+function saveItem(){
+ const name=$('f_name').value.trim();if(!name)return alert('اكتب اسم الصنف');
+ let i=item(editId);if(!i){i={id:uid()};db.items.push(i)}
+ Object.assign(i,{name,qty:num('f_qty'),cost:num('f_cost'),price:num('f_price'),min:num('f_min')});
+ editId='';save();view();
+}
+function repView(){
+ const ops=db.ops.filter(o=>period==='all'||o.date.startsWith(period==='day'?today():today().slice(0,7))).sort((a,b)=>b.date.localeCompare(a.date));
+ const sum=(f,k='total')=>ops.filter(f).reduce((s,o)=>s+o[k],0);
+ const rev=sum(o=>o.type!=='exp'),cost=sum(o=>o.type!=='exp','cost'),exp=sum(o=>o.type==='exp');
+ $('m').innerHTML=`<select onchange="period=this.value;view()">${[['day','النهارده'],['month','الشهر ده'],['all','من الأول']].map(([k,v])=>`<option value="${k}" ${period===k?'selected':''}>${v}</option>`).join('')}</select>
+ <div class="card">صافي الربح<div class="big ${rev-cost-exp<0?'bad':''}">${money(rev-cost-exp)}</div>
+ ${[['مبيعات',sum(o=>o.type==='sale')],['صيانة',sum(o=>o.type==='fix')],['تركيب',sum(o=>o.type==='install')],['إجمالي الدخل',rev],['تكلفة البضاعة',cost],['المصروفات',exp]].map(([a,b])=>`<div class="row"><span>${a}</span><b>${money(b)}</b></div>`).join('')}</div>`+
+ ops.map(o=>`<div class="card row"><div><b>${T[o.type]} ${money(o.total)}</b><div class="mute">${o.date} ${esc(o.note)} ${o.lines.map(l=>esc(l.name)+' × '+l.qty).join('، ')}</div></div><button class="sm" onclick="delOp('${o.id}')">مسح</button></div>`).join('')+
+ `<div class="card"><button onclick="backup()">حمّل نسخة احتياطية</button><label class="mute">استرجاع نسخة<input type="file" accept=".json" onchange="restore(this.files[0])"></label></div>`;
+}
+function backup(){
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));
+ a.download='BEBO_TICH-'+today()+'.json';a.click();
+}
+async function restore(f){
+ try{const d=JSON.parse(await f.text());if(!Array.isArray(d.items)||!Array.isArray(d.ops))throw 0;
+ if(confirm('هيتم استبدال البيانات الحالية. تكمل؟')){db=d;lines=[];save();view()}}catch(e){alert('الملف مش سليم')}
+}
+view();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
