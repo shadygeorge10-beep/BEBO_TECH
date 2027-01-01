@@ -79,7 +79,7 @@ const svg=k=>`<svg viewBox="0 0 24 24"><path d="${P[k]}"/></svg>`;
 const tiles=a=>`<div class="quick">${a.map(([k,v])=>`<button onclick="${T[k]?`go('op','${k}')`:`go('${k}')`}"><span>${svg(k)}</span>${v}</button>`).join('')}</div>`;
 function view(){
  $('n').innerHTML=[['home','الرئيسية'],['op','تسجيل','sale'],['jobs','الصيانة'],['stock','المخزن'],['more','المزيد']].map(([k,v,i])=>`<button class="${tab===k?'on':''}" onclick="go('${k}')">${svg(i||k)}${v}</button>`).join('');
- ({home,op,jobs,stock,debts,rep,more})[tab]();
+ ({home,op,jobs,stock,debts,rep,more,...window.pages})[tab]();
 }
 function more(){$('m').innerHTML=tiles([['debts','الديون'],['rep','التقارير'],['buy','المشتريات'],['exp','المصروفات']])}
 function home(){
@@ -127,7 +127,7 @@ function saveOp(){
  lines.forEach(l=>{const i=item(l.id);if(!i)return;
   if(kind==='buy'){i.cost=+((i.qty*i.cost+l.qty*l.price)/(i.qty+l.qty)).toFixed(2);i.qty=+(i.qty+l.qty).toFixed(3)}
   else i.qty=+(i.qty-l.qty).toFixed(3)});
- db.ops.push(o);lines=[];preName='';save();go('home');alert('اتسجلت: '+money(total));
+ db.ops.push(o);lines=[];preName='';save();if(income(o)&&confirm('اتسجلت: '+money(total)+'\nتعرض الفاتورة؟'))showInv(o.id);else go('home');
 }
 function jobs(){
  $('m').innerHTML=`<div class="card"><b>استلام جهاز</b>${field('jn','اسم العميل')}${field('jp','الموبايل','','tel')}${field('jd','الجهاز (رسيفر، DVR…)')}${field('js','السيريال')}${field('jx','العطل')}<button onclick="addJob()">استلم</button></div>`+
@@ -174,7 +174,7 @@ function rep(){
  <div class="big">${money(profit(a))}</div><div class="mute">صافي الربح</div>
  ${[['مبيعات',by(o=>o.type==='sale')],['صيانة',by(o=>o.type==='fix')],['تركيب',by(o=>o.type==='install')],['تكلفة البضاعة المباعة',money(sum(a.filter(income),o=>o.cost))],['مصروفات',by(o=>o.type==='exp')],['مشتريات',by(o=>o.type==='buy')]].map(([k,v])=>`<div class="row"><span>${k}</span><b>${v}</b></div>`).join('')}</div>
  <input placeholder="دور باسم أو سيريال" oninput="for(const c of document.querySelectorAll('.op'))c.hidden=!c.textContent.includes(this.value)">`+
- a.map(o=>`<div class="card row op"><div><b>${T[o.type]} ${money(o.total)}</b><div class="mute">${o.date} ${esc(o.note)} ${o.lines.map(l=>esc(l.name)+' × '+l.qty).join('، ')} ${esc(o.serial)}${warranty(o)}</div></div><button class="sm" onclick="delOp('${o.id}')">مسح</button></div>`).join('')+
+ a.map(o=>`<div class="card row op"><div><b>${T[o.type]} ${money(o.total)}</b><div class="mute">${o.date} ${esc(o.note)} ${o.lines.map(l=>esc(l.name)+' × '+l.qty).join('، ')} ${esc(o.serial)}${warranty(o)}</div></div><span>${income(o)?`<button class="sm" onclick="showInv('${o.id}')">فاتورة</button>`:''}<button class="sm" onclick="delOp('${o.id}')">مسح</button></span></div>`).join('')+
  `<div class="card"><button onclick="backup()">حمّل نسخة احتياطية</button><label class="mute">استرجاع نسخة<input type="file" accept=".json" onchange="restore(this.files[0])"></label></div>`;
 }
 function delOp(id){
@@ -196,4 +196,97 @@ async function restore(f){
 }
 view();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-</script></body></html>
+</script>
+<style>@media print{header,nav,button{display:none!important}body{background:#fff;color:#000}.card{background:#fff;color:#000}.mute{color:#333}}
+#lock{position:fixed;inset:0;z-index:9;background:var(--bg);display:grid;place-content:center;padding:30px;text-align:center}</style>
+<script>
+const init=()=>{db.cfg=db.cfg||{shop:'BEBO_TECH',phone:'',pin:'',last:''};db.cust=db.cust||[];db.appts=db.appts||[]};
+init();
+let invId='',custName='';
+const wa=(p,t)=>{location.href='https://wa.me/'+(p?'2'+p.replace(/\D/g,''):'')+'?text='+encodeURIComponent(t)};
+const head=t=>`<div class="card"><b>${t}</b></div>`;
+function showInv(id){invId=id;go('invoice')}
+function invoice(){
+ const o=db.ops.find(x=>x.id===invId),c=db.cust.find(c=>c.name===o.note);
+ const rows=o.lines.map(l=>[l.name+' × '+l.qty,l.qty*l.price]),labor=o.total-sum(o.lines,l=>l.qty*l.price);
+ if(labor>0.001)rows.push(['المصنعية',labor]);
+ const text=[db.cfg.shop,db.cfg.phone,'فاتورة '+T[o.type]+' - '+o.date,o.note,...rows.map(r=>r[0]+': '+money(r[1])),'الإجمالي: '+money(o.total),'الباقي: '+money(due(o)),(o.serial?'سيريال: '+o.serial:'')+warranty(o)].filter(Boolean).join('\n');
+ $('m').innerHTML=`<div class="card">${text.split('\n').map(esc).join('<br>')}</div><button id="send">إرسال واتساب</button><button onclick="window.Android?Android.print():print()">طباعة</button>`;
+ $('send').onclick=()=>wa(c?.phone,text);
+}
+function cust(){
+ const names=[...new Set([...db.cust.map(c=>c.name),...db.ops.filter(o=>income(o)&&o.note).map(o=>o.note)])];
+ const c=db.cust.find(c=>c.name===custName)||{name:custName};
+ const his=custName?db.ops.filter(o=>income(o)&&o.note===custName):[];
+ $('m').innerHTML=`<div class="card"><b>بيانات العميل</b>${field('cn','الاسم',c.name)}${field('cp','الموبايل',c.phone,'tel')}${field('ca','العنوان',c.address)}<button onclick="saveCust()">حفظ</button></div>`+
+ his.map(o=>`<div class="card row"><div>${T[o.type]} ${money(o.total)}<div class="mute">${o.date}، الباقي ${money(due(o))}</div></div><button class="sm" onclick="showInv('${o.id}')">فاتورة</button></div>`).join('')+
+ names.map((n,i)=>`<div class="card row cu"><div><b>${esc(n)}</b><div class="mute">عليه ${money(sum(db.ops.filter(o=>income(o)&&o.note===n),due))}</div></div><button class="sm">عرض</button></div>`).join('');
+ document.querySelectorAll('.cu button').forEach((b,i)=>b.onclick=()=>{custName=names[i];go('cust')});
+}
+function saveCust(){
+ const name=val('cn');if(!name)return alert('اكتب الاسم');
+ let c=db.cust.find(c=>c.name===(custName||name));if(!c){c={};db.cust.push(c)}
+ if(custName)db.ops.forEach(o=>{if(income(o)&&o.note===custName)o.note=name});
+ Object.assign(c,{name,phone:val('cp'),address:val('ca')});custName='';save();view();
+}
+const apptCard=a=>`<div class="card"><b>📡 ${esc(a.name)}</b><div class="mute">${a.date} ${esc(a.time)} | ${esc(a.address)} ${esc(a.phone)}</div><button class="sm" onclick="doneAppt('${a.id}')">خلصت</button></div>`;
+function appts(){
+ $('m').innerHTML=`<div class="card"><b>ميعاد تركيب</b>${field('an','العميل')}${field('ap','الموبايل','','tel')}${field('aa','العنوان')}${field('ad','',today(),'date')}${field('at','','','time')}<button onclick="addAppt()">حفظ الميعاد</button></div>`+[...db.appts].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).map(apptCard).join('');
+}
+function addAppt(){
+ if(!val('an'))return alert('اكتب اسم العميل');
+ db.appts.push({id:uid(),name:val('an'),phone:val('ap'),address:val('aa'),date:val('ad')||today(),time:val('at')});save();view();
+}
+function doneAppt(id){if(!confirm('التركيب خلص؟ هيتشال من المواعيد'))return;db.appts=db.appts.filter(a=>a.id!==id);save();view()}
+function count(){
+ $('m').innerHTML=head('جرد المخزن: اكتب العدد الفعلي، وسيب الفاضي زي ما هو')+db.items.map((i,n)=>`<div class="card"><b>${esc(i.name)}</b><div class="mute">المسجل ${i.qty}</div>${field('c'+n,'العدد الفعلي','','number')}</div>`).join('')+'<button onclick="saveCount()">اعتماد الجرد</button>';
+}
+function saveCount(){
+ const d=db.items.map((i,n)=>({i,v:val('c'+n)})).filter(x=>x.v!==''&&+x.v>=0&&+x.v!==x.i.qty);
+ if(!d.length)return alert('مفيش فروق');
+ if(!confirm(d.map(x=>x.i.name+': '+(+(x.v-x.i.qty).toFixed(3))).join('\n')+'\nقيمة الفرق: '+money(sum(d,x=>(x.v-x.i.qty)*x.i.cost))+'\nتعدل المخزن؟'))return;
+ d.forEach(x=>x.i.qty=+x.v);save();go('stock');
+}
+function settings(){
+ $('m').innerHTML=`<div class="card"><b>بيانات المحل</b>${field('sn','اسم المحل',db.cfg.shop)}${field('sp','رقم المحل',db.cfg.phone,'tel')}${field('pin','رقم سري جديد (4 أرقام أو أكتر)','','password')}<button onclick="saveCfg()">حفظ</button>${db.cfg.pin?'<button class="sm" onclick="db.cfg.pin=\'\';save();view()">إلغاء القفل</button>':''}</div>`;
+}
+function saveCfg(){
+ const p=val('pin');if(p&&p.length<4)return alert('الرقم السري 4 أرقام على الأقل');
+ db.cfg.shop=val('sn');db.cfg.phone=val('sp');if(p)db.cfg.pin=p;save();alert('اتحفظ');view();
+}
+function lock(){
+ if(!db.cfg.pin||$('lock'))return;
+ document.body.insertAdjacentHTML('beforeend','<div id="lock"><b>الرقم السري</b><input id="lp" type="password" inputmode="numeric"></div>');
+ $('lp').oninput=e=>{if(e.target.value===db.cfg.pin)$('lock').remove()};
+}
+let hiddenAt=0;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(Date.now()-hiddenAt>60000)lock()});
+let onCode=null;
+function scan(cb){
+ onCode=cb;
+ if(window.Android)return Android.scan();
+ if(!('BarcodeDetector' in window))return alert('المتصفح ده مش بيدعم المسح');
+ const f=document.createElement('input');f.type='file';f.accept='image/*';f.capture='environment';
+ f.onchange=async()=>{const r=await new BarcodeDetector().detect(await createImageBitmap(f.files[0]));r[0]?scanned(r[0].rawValue):alert('مش قادر أقرا الباركود')};f.click();
+}
+function scanned(code){onCode&&onCode(code)}
+function backedUp(){db.cfg.last=today();save()}
+const backup0=backup;backup=()=>{backup0();if(!window.Android)backedUp()};
+const restore0=restore;restore=async f=>{await restore0(f);init();save();view()};
+const op0=op;op=()=>{op0();
+ if(kind!=='buy'&&kind!=='exp'){$('note').setAttribute('list','names');$('m').insertAdjacentHTML('beforeend','<datalist id="names">'+db.cust.map(c=>`<option value="${esc(c.name)}">`).join('')+'</datalist>')}
+ if($('it')){$('it').insertAdjacentHTML('beforebegin','<button class="sm" id="sc">📷 مسح باركود</button>');
+ $('sc').onclick=()=>scan(code=>{const i=db.items.find(i=>i.code===code);if(!i)return alert('الباركود ده مش مسجل على أي صنف');$('it').value=i.id;$('it').onchange();$('q').value=1})}};
+const stock0=stock;stock=()=>{stock0();
+ const b=$('f_min').closest('.card').querySelector('button');
+ b.insertAdjacentHTML('beforebegin',field('f_code','الباركود (اختياري)',item(editId)?.code||'')+'<button class="sm" id="sc">📷 امسح</button>');
+ $('sc').onclick=()=>scan(c=>$('f_code').value=c)};
+const saveItem0=saveItem;saveItem=()=>{const code=val('f_code'),id=editId,n=db.items.length;saveItem0();const i=id?item(id):db.items[n];if(i){i.code=code;save()}};
+const home0=home;home=()=>{home0();
+ const t=db.appts.filter(a=>a.date<=today()),old=!db.cfg.last||(Date.now()-new Date(db.cfg.last))/864e5>=7;
+ $('m').insertAdjacentHTML('afterbegin',(old&&db.ops.length?'<button onclick="backup()">⚠️ خد نسخة احتياطية دلوقتي</button>':'')+(t.length?'<h3>تركيبات النهارده والمتأخرة</h3>'+t.map(apptCard).join(''):''))};
+more=()=>{$('m').innerHTML=[['cust','👥 العملاء'],['appts','📅 مواعيد التركيبات'],['debts','💰 الديون'],['count','📋 جرد المخزن'],['buy','🚚 المشتريات'],['exp','💸 المصروفات'],['rep','📊 التقارير والفواتير'],['settings','⚙️ الإعدادات والقفل']].map(([k,v])=>`<button onclick="${k==='buy'||k==='exp'?`go('op','${k}')`:`custName='';go('${k}')`}">${v}</button>`).join('')};
+window.pages={home,op,stock,more,cust,appts,count,settings,invoice};
+lock();view();
+</script>
+</body></html>
