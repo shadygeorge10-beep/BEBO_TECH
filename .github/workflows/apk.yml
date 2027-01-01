@@ -23,13 +23,18 @@ jobs:
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
           include ':app'
           END
+          echo 'android.useAndroidX=true' > b/gradle.properties
+          echo "${{ secrets.KEYSTORE }}" | tr -d ' \r\n' | base64 -d > b/app/key.p12
+          test -s b/app/key.p12 || { echo "KEYSTORE secret is missing"; exit 1; }
           cat > b/app/build.gradle <<'END'
           plugins { id 'com.android.application' version '8.7.3' }
           android {
             namespace 'com.bebo.tech'
             compileSdk 35
-            defaultConfig { applicationId 'com.bebo.tech'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+            defaultConfig { applicationId 'com.bebo.tech'; minSdk 24; targetSdk 34; versionCode ${{ github.run_number }}; versionName '2.${{ github.run_number }}' }
+            signingConfigs { debug { storeFile file('key.p12'); storeType 'pkcs12'; storePassword 'bebotech2027'; keyAlias 'bebo'; keyPassword 'bebotech2027' } }
           }
+          dependencies { implementation 'com.google.android.gms:play-services-code-scanner:16.1.0' }
           END
           cat > b/app/src/main/AndroidManifest.xml <<'END'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -53,14 +58,17 @@ jobs:
           import android.webkit.*;
           import android.widget.Toast;
           import java.io.OutputStream;
+          import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
+          import org.json.JSONObject;
 
           public class MainActivity extends Activity {
             private ValueCallback<Uri[]> picker;
             private String data;
+            private WebView web;
 
             @Override protected void onCreate(Bundle state) {
               super.onCreate(state);
-              WebView web = new WebView(this);
+              web = new WebView(this);
               web.getSettings().setJavaScriptEnabled(true);
               web.getSettings().setDomStorageEnabled(true);
               web.addJavascriptInterface(this, "Android");
@@ -83,6 +91,17 @@ jobs:
               web.loadUrl("file:///android_asset/index.html");
             }
 
+            @JavascriptInterface public void scan() {
+              runOnUiThread(() -> GmsBarcodeScanning.getClient(this).startScan()
+                  .addOnSuccessListener(b -> web.evaluateJavascript("scanned(" + JSONObject.quote(String.valueOf(b.getRawValue())) + ")", null))
+                  .addOnFailureListener(e -> Toast.makeText(this, "المسح مش متاح دلوقتي، جرب تاني", Toast.LENGTH_LONG).show()));
+            }
+
+            @JavascriptInterface public void print() {
+              runOnUiThread(() -> ((android.print.PrintManager) getSystemService(PRINT_SERVICE))
+                  .print("BEBO_TECH", web.createPrintDocumentAdapter("BEBO_TECH"), null));
+            }
+
             @JavascriptInterface public void save(String name, String json) {
               data = json;
               Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -98,6 +117,7 @@ jobs:
                 try (OutputStream out = getContentResolver().openOutputStream(i.getData())) {
                   out.write(data.getBytes("UTF-8"));
                   Toast.makeText(this, "اتحفظت النسخة", Toast.LENGTH_LONG).show();
+                  web.evaluateJavascript("backedUp()", null);
                 } catch (Exception e) {
                   Toast.makeText(this, "الحفظ فشل", Toast.LENGTH_LONG).show();
                 }
